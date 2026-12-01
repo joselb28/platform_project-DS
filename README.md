@@ -24,9 +24,9 @@ Le jeu comprend également trois niveaux de difficulté, des indications lumineu
 | Composant | Quantité | Statut |
 |:---|:---:|:---:|
 | Arduino Nano ESP32 | 1 | Prêt |
-| Breadboard | 1 | Prêt |
+| Breadboard | 2 | Prêt |
 | Fils de connexion | Plusieurs | Prêt |
-| Boutons-poussoirs (rouge, vert, bleu, blanc) | 4 | À obtenir |
+| Boutons-poussoirs (rouge, vert, bleu, blanc) | 4 | Prêt |
 | Bouton ON/OFF (2 broches) | 1 | Prêt |
 | LED blanche | 1 | Prêt |
 | Module LED RGB | 1 | Prêt |
