@@ -9,11 +9,11 @@
 
 ## 1. Objectif du projet
 
-L'objectif de ce projet est de développer un jeu de mémoire interactif à l'aide d'un Arduino Nano ESP32.
+L'objectif de ce projet est de développer un jeu de mémoire interactif à l'aide d'un Arduino Nano ESP32, programmé en MicroPython.
 
-Le jeu consiste à mémoriser et à reproduire des séquences de directions affichées sur une matrice LED 8×8. Chaque direction correspond à une couleur et à un bouton physique situé dans l'un des quatre coins du dispositif : rouge, vert, bleu et blanc.
+Le jeu consiste à mémoriser et à reproduire des séquences de directions affichées sur une matrice LED 8×8. Chaque direction correspond à une couleur et à un bouton physique situé dans l'un des quatre coins du dispositif : blanc, jaune, vert et rouge.
 
-Le joueur doit observer la séquence affichée, la mémoriser, puis appuyer sur les quatre boutons correspondants dans le bon ordre.
+Le joueur doit observer la séquence affichée, la mémoriser, puis appuyer sur les boutons correspondants dans le bon ordre.
 
 Le jeu comprend également trois niveaux de difficulté, des indications lumineuses et des confirmations sonores.
 
@@ -26,7 +26,7 @@ Le jeu comprend également trois niveaux de difficulté, des indications lumineu
 | Arduino Nano ESP32 | 1 | Prêt |
 | Breadboard | 2 | Prêt |
 | Fils de connexion | Plusieurs | Prêt |
-| Boutons-poussoirs (rouge, vert, bleu, blanc) | 4 | Prêt |
+| Boutons-poussoirs (blanc, jaune, vert, rouge) | 4 | Prêt |
 | Bouton ON/OFF (2 broches) | 1 | Prêt |
 | LED blanche | 1 | Prêt |
 | Module LED RGB | 1 | Prêt |
@@ -38,22 +38,26 @@ Le jeu comprend également trois niveaux de difficulté, des indications lumineu
 
 ## 3. Livrables du projet
 
-### Livrable 1 – Configuration initiale
+### Livrable 1 – Choix de projet et plan de projet
 
 - Créer la structure de base du code.
-- Préparer l'environnement de développement Arduino et les instructions d'installation.
+- Préparer l'environnement de développement MicroPython et les instructions d'installation.
 - Faire approuver la proposition de projet.
 
-### Livrable 2 – À déterminer
+### Livrable 2 – Prototype des entrées et sorties
 
-- Créer une base de la structure du ardino.
-- Créer une somme de code ou:
-  - Façon commencer le jeux.
-  - avoir le rgb en marche.
+- Créer une base de la structure de l'Arduino.
+- Créer une première version du code :
+  - Façon de commencer le jeu.
+  - Avoir la LED RGB en marche.
 
-### Livrable 3 – À déterminer
+### Livrable 3 – Intégration
 
 Les objectifs et les tâches de ce livrable seront définis en fonction de l'évolution du projet et des exigences finales.
+
+### Livrable 4 – Stabilisation et remise finale
+
+À déterminer.
 
 ---
 
@@ -69,8 +73,8 @@ Les objectifs et les tâches de ce livrable seront définis en fonction de l'év
 
 - La matrice LED 8×8 affiche des flèches indiquant les directions à mémoriser.
 - Chaque direction correspond à l'un des quatre boutons colorés situés dans les coins du dispositif.
-- Les couleurs utilisées sont rouge, vert, bleu et blanc.
-- Le joueur doit mémoriser la séquence affichée et reproduire celle-ci en appuyant sur les boutons dans le bon ordre.
+- Les couleurs utilisées sont blanc, jaune, vert et rouge.
+- Le joueur doit mémoriser la séquence affichée et la reproduire en appuyant sur les boutons dans le bon ordre.
 - Une erreur entraîne un signal sonore indiquant que la séquence est incorrecte.
 
 ### Système de difficulté
@@ -111,20 +115,19 @@ Un petit bouton à deux broches sera installé sur le côté du dispositif.
 
 Il permettra d'allumer et d'éteindre le système.
 
+---
 
 ## 5. Configuration électronique
 
 ### Attribution préliminaire des broches
 
-Le tableau suivant présente les connexions prévues entre les différents composants et l'Arduino Nano ESP32.
-
 | Composant | Broches Arduino Nano ESP32 |
 |:---|:---|
 | Matrice LED 8×8 | A4 (SDA), A5 (SCL), VBUS (5V), GND |
-| Bouton-poussoir rouge | D2, 3V3, GND |
-| Bouton-poussoir vert | D3, 3V3, GND |
-| Bouton-poussoir bleu | D4, 3V3, GND |
-| Bouton-poussoir blanc | D5, 3V3, GND |
+| Bouton-poussoir blanc | D2, 3V3, GND |
+| Bouton-poussoir jaune | D3, 3V3, GND |
+| Bouton-poussoir vert | D4, 3V3, GND |
+| Bouton-poussoir rouge | D5, 3V3, GND |
 | Module LED RGB | D6, D7, D8, alimentation, GND |
 | Buzzer actif | D9, alimentation compatible, GND |
 | Potentiomètre | A0, 3V3, GND |
@@ -141,11 +144,14 @@ Le tableau suivant présente les connexions prévues entre les différents compo
 
 ---
 
-## 6. Idées et fonctionnalités
+## 6. Installation et exécution
 
-Créer un jeu de mémoire physique, amusant et interactif qui combine programmation, électronique et design.
+1. Installer le micrologiciel MicroPython sur l'Arduino Nano ESP32.
+3. Brancher l'Arduino à l'ordinateur avec un câble USB-C.
+4. Copier les fichiers du projet sur la carte (`main.py` et les fichiers associés).
+5. Redémarrer la carte : le jeu démarre automatiquement.
 
-Le joueur devra observer, mémoriser et reproduire des séquences de directions et de couleurs tout en progressant à travers trois niveaux de difficulté.
+*À compléter selon l'évolution du projet.*
 
 ---
 
@@ -161,11 +167,17 @@ On n'a pas encore décidé
 
 ---
 
-## 8. Répartition des tâches du projet
+## 8. Limites connues
 
-**Remarque :** La répartition des tâches présentée ci-dessous est provisoire. Elle représente l'organisation prévue pour le moment et pourra être modifiée selon l'avancement du projet, les besoins et les difficultés rencontrées.
+*À compléter au fil des tests.*
 
-### 8.1 Yassine Ani – Affichage et programmation principale
+---
+
+## 9. Répartition des tâches du projet
+
+**Remarque :** La répartition des tâches présentée ci-dessous est provisoire. Elle pourra être modifiée selon l'avancement du projet, les besoins et les difficultés rencontrées.
+
+### 9.1 Yassine Ani – Affichage et programmation principale
 
 **Responsable de la logique du jeu et de l'affichage sur la matrice LED 8×8.**
 
@@ -186,13 +198,13 @@ On n'a pas encore décidé
 - Programmer la progression du jeu.
 - Gérer les conditions de victoire et de défaite.
 
-### 8.2 Jose Luis Branco – Contrôles et composants électroniques
+### 9.2 Jose Luis Branco – Contrôles et composants électroniques
 
 **Responsable des composants électroniques, des contrôles et de la sélection de la difficulté.**
 
 #### Boutons-poussoirs
 
-- Connecter les quatre boutons rouge, vert, bleu et blanc.
+- Connecter les quatre boutons blanc, jaune, vert et rouge.
 - Programmer la détection des pressions.
 - Associer chaque bouton à une direction.
 - Transmettre les réponses au programme principal.
@@ -223,9 +235,7 @@ On n'a pas encore décidé
 - Installer le bouton ON/OFF.
 - Vérifier le fonctionnement de ces composants.
 
-### 8.3 Travail à effectuer ensemble
-
-Les deux membres de l'équipe seront responsables des tâches suivantes :
+### 9.3 Travail à effectuer ensemble
 
 - L'intégration de toutes les fonctionnalités.
 - La connexion finale des différents composants.
@@ -234,4 +244,23 @@ Les deux membres de l'équipe seront responsables des tâches suivantes :
 - L'amélioration du design physique.
 - La préparation de la présentation finale.
 
-*** Note: Les responsabilités ne sont pas définitives et pourront être ajustées ou redistribuées entre les deux membres au cours du développement.
+*** Note : Les responsabilités ne sont pas définitives et pourront être ajustées ou redistribuées entre les deux membres au cours du développement.
+
+---
+
+## 10. Journal de contribution
+
+| Membre | Travaux principaux réalisés |
+|:---|:---|
+| Yassine Ani | *À compléter* |
+| Jose Luis Branco | *À compléter* |
+
+---
+
+## 11. Utilisation de l'IA
+
+| Outil | Usage principal |
+|:---|:---|
+| // | // |
+
+*À compléter au fil du projet (ex. : explication d'une bibliothèque, débogage, structure du code).*
