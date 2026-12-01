@@ -1,74 +1,138 @@
 from machine import ADC, PWM, Pin
 import time
 
-btn_start_stop = Pin(2, Pin.IN, Pin.PULL_UP)
+btn_power = Pin(Pin.board.D2, Pin.IN, Pin.PULL_UP)
+btn_start = Pin(Pin.board.D3, Pin.IN, Pin.PULL_UP)
+btn_play = Pin(Pin.board.D4, Pin.IN, Pin.PULL_UP)   # test button: beeps during a round
+pot = ADC(Pin.board.A0)
+pot.atten(ADC.ATTN_11DB)
+led_power = Pin(Pin.board.A1, Pin.OUT)
+buzzer = Pin(Pin.board.D9, Pin.OUT)
 
-# Potentiomètre pour la sélection de la difficulté (0% = facile/vert, 50% = moyen/jaune, 100% = difficile/rouge)
-pot = ADC(Pin(26))
+rgb_r = PWM(Pin(Pin.board.D6, Pin.OUT), freq=1000)
+rgb_g = PWM(Pin(Pin.board.D7, Pin.OUT), freq=1000)
+rgb_b = Pin(Pin.board.D8, Pin.OUT)
 
-# Broches de la LED RGB en PWM (à ajuster selon votre câblage)
-rgb_r_pwm = PWM(Pin(4))
-rgb_r_pwm.freq(1000)
+DEBOUNCE, PLAY_DEBOUNCE, ROUND_MS, BEEP_MS = 200, 50, 10_000, 100
+OFF, READY, PLAYING = 0, 1, 2
+EASY, MEDIUM, HARD = 0, 1, 2
 
-rgb_g_pwm = PWM(Pin(5))
-rgb_g_pwm.freq(1000)
+LOW_ENTER, LOW_EXIT = 0.08, 0.12
+HIGH_ENTER, HIGH_EXIT = 0.92, 0.88
 
-rgb_b = Pin(6, Pin.OUT)
-rgb_b.value(0)
+LEVEL_COLORS = {
+    EASY:   (0.0, 1.0),    # green
+    MEDIUM: (0.5, 0.5),    # yellow
+    HARD:   (1.0, 0.0),    # red
+}
 
-MAX_DUTY = 65535
-
-
-def set_rgb_duty(r_duty, g_duty, b_val=0):
-    rgb_r_pwm.duty_u16(max(0, min(MAX_DUTY, int(r_duty))))
-    rgb_g_pwm.duty_u16(max(0, min(MAX_DUTY, int(g_duty))))
-    rgb_b.value(1 if b_val else 0)
-
-
-def get_difficulty():
-    # Retourne une valeur de difficulté normalisée entre 0.0 et 1.0
-    return pot.read_u16() / MAX_DUTY
-
-
-def update_difficulty_led(difficulty):
-    # 0.0 -> vert max (0, 65535)
-    # 0.5 -> jaune (65535, 65535)
-    # 1.0 -> rouge max (65535, 0)
-    red_level = min(1.0, difficulty * 2.0)
-    green_level = min(1.0, (1.0 - difficulty) * 2.0)
-    set_rgb_duty(red_level * MAX_DUTY, green_level * MAX_DUTY, 0)
+clamp = lambda v, lo, hi: lo if v < lo else (hi if v > hi else v)
+buzzer_off_at = 0
 
 
-set_rgb_duty(0, 0, 0)
+def set_rgb(r, g):
+    try:
+        rgb_r.duty(int(clamp(r * 1023, 0, 1023)))
+        rgb_g.duty(int(clamp(g * 1023, 0, 1023)))
+    except Exception as e:
+        print("Erreur RGB:", e)
 
-game_active = False
-last_btn_state = 1  # Repos = 1 avec PULL_UP
-last_btn_press_time = time.ticks_ms()
-debounce_delay = 200
 
-while True:
-    current_time = time.ticks_ms()
-    btn_state = btn_start_stop.value()
+def show_level(level):
+    set_rgb(*LEVEL_COLORS[level])
 
-    # Détection d'un nouvel appui (passage de 1 à 0)
-    if last_btn_state == 1 and btn_state == 0:
-        if time.ticks_diff(current_time, last_btn_press_time) > debounce_delay:
-            game_active = not game_active
-            last_btn_press_time = current_time
 
-            if game_active:
-                difficulty = get_difficulty()
-                update_difficulty_led(difficulty)
-                print("Game ON")
+def read_pot(fallback=0.5):
+    try:
+        v = pot.read()
+        return clamp(v / 4095, 0.0, 1.0) if 0 <= v <= 4095 else fallback
+    except Exception as e:
+        print("Erreur ADC:", e)
+        return fallback
+
+
+def get_level(p, current):
+    if p <= LOW_ENTER:
+        return EASY
+    if p >= HIGH_ENTER:
+        return HARD
+    if current == EASY and p < LOW_EXIT:
+        return EASY
+    if current == HARD and p > HIGH_EXIT:
+        return HARD
+    return MEDIUM
+
+
+def just_pressed(pin, st, debounce=DEBOUNCE):
+    now, v = time.ticks_ms(), pin.value()
+    hit = st[0] == 1 and v == 0 and time.ticks_diff(now, st[1]) > debounce
+    if hit:
+        st[1] = now
+    st[0] = v
+    return hit
+
+
+def beep(ms=BEEP_MS):
+    # Non-blocking: on now, update_buzzer() turns it off later
+    global buzzer_off_at
+    buzzer.on()
+    buzzer_off_at = time.ticks_add(time.ticks_ms(), ms)
+
+
+def update_buzzer(now):
+    if buzzer.value() and time.ticks_diff(now, buzzer_off_at) >= 0:
+        buzzer.off()
+
+
+def all_off():
+    led_power.off()
+    buzzer.off()
+    rgb_b.off()
+    set_rgb(0, 0)
+
+
+st_pwr = [btn_power.value(), 0]
+st_start = [btn_start.value(), 0]
+st_play = [btn_play.value(), 0]
+state, t0, level = OFF, 0, MEDIUM
+all_off()
+
+try:
+    while True:
+        now = time.ticks_ms()
+        p_now = read_pot()
+        power_hit = just_pressed(btn_power, st_pwr)
+        start_hit = just_pressed(btn_start, st_start)
+        play_hit = just_pressed(btn_play, st_play, PLAY_DEBOUNCE)
+
+        if power_hit:
+            if state == OFF:
+                state = READY
+                led_power.on()
+                level = get_level(p_now, MEDIUM)
+                show_level(level)
             else:
-                set_rgb_duty(0, 0, 0)
-                print("Game OFF")
+                state = OFF
+                all_off()
 
-    last_btn_state = btn_state
+        elif state == READY:
+            new_level = get_level(p_now, level)
+            if new_level != level:
+                level = new_level
+                show_level(level)
+                print("Niveau:", level)
+            if start_hit:
+                state, t0 = PLAYING, now
 
-    if game_active:
-        difficulty = get_difficulty()
-        update_difficulty_led(difficulty)
-        # Utilisez `difficulty` (0.0 à 1.0) dans la logique de votre jeu ici
+        elif state == PLAYING:
+            if play_hit:
+                beep()
+            if time.ticks_diff(now, t0) >= ROUND_MS:
+                state = READY
 
-    time.sleep_ms(10)
+        update_buzzer(now)
+        time.sleep_ms(10)
+except KeyboardInterrupt:
+    all_off()
+    rgb_r.deinit()
+    rgb_g.deinit()
