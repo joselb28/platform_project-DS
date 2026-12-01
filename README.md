@@ -46,7 +46,10 @@ Le jeu comprend également trois niveaux de difficulté, des indications lumineu
 
 ### Livrable 2 – À déterminer
 
-Les objectifs et les tâches de ce livrable seront définis au fur et à mesure de l'avancement du projet.
+- Créer une base de la structure du ardino.
+- Créer une somme de code ou:
+  - Façon commencer le jeux.
+  - avoir le rgb en marche.
 
 ### Livrable 3 – À déterminer
 
