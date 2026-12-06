@@ -30,7 +30,7 @@ Le jeu comprend également trois niveaux de difficulté, des indications lumineu
 | Bouton ON/OFF (2 broches) | 1 | Prêt |
 | LED blanche | 1 | Prêt |
 | Module LED RGB | 1 | Prêt |
-| Buzzer actif | 1 | Prêt |
+| Buzzer passif | 1 | Prêt |
 | Matrice LED 8×8 | 1 | Prêt |
 | Potentiomètre | 1 | Prêt |
 
@@ -43,6 +43,33 @@ Le jeu comprend également trois niveaux de difficulté, des indications lumineu
 - Créer la structure de base du code.
 - Préparer l'environnement de développement MicroPython et les instructions d'installation.
 - Faire approuver la proposition de projet.
+
+### Corrections après le Livrable 1
+
+**Commentaire reçu :** « Quelle est votre sortie analogique? » — suggestion d'utiliser un buzzer passif pour produire un son distinct pour chaque couleur.
+
+**Changements apportés :**
+- Le buzzer actif est remplacé par un **buzzer passif**, commandé en **PWM**.
+- Chaque couleur a sa **propre note** (fréquence différente):
+
+| Couleur | Note | Fréquence |
+|:---|:---:|:---:|
+| Rouge | Do | 262 Hz |
+| Vert | Mi | 330 Hz |
+| Jaune | Sol | 392 Hz |
+| Blanc | Do (aigu) | 523 Hz |
+
+- La **LED RGB** est aussi commandée en PWM (intensité de 0 à 65535 par couleur).
+- La **LED blanche** devient la sortie numérique ON/OFF.
+
+**Résumé des entrées et sorties :**
+
+| Exigence | Composant |
+|:---|:---|
+| Capteur analogique | Potentiomètre (A0) |
+| Capteur numérique | Boutons-poussoirs (D2 à D5) |
+| Sortie analogique (PWM) | Buzzer passif (D9) + LED RGB (D6 à D8) |
+| Sortie numérique (ON/OFF) | LED blanche (A1) |
 
 ### Livrable 2 – Prototype des entrées et sorties
 
@@ -104,7 +131,8 @@ La difficulté pourra varier selon deux paramètres :
 - Jaune : niveau moyen sélectionné.
 - Rouge : niveau difficile sélectionné.
 
-**Buzzer actif :**
+**Buzzer passif :**
+- Jouer une note différente pour chaque couleur affichée.
 - Confirmer la sélection du niveau de difficulté.
 - Confirmer une séquence correctement reproduite.
 - Signaler une erreur lorsque le joueur appuie sur le mauvais bouton.
@@ -129,7 +157,7 @@ Il permettra d'allumer et d'éteindre le système.
 | Bouton-poussoir vert | D4, 3V3, GND |
 | Bouton-poussoir rouge | D5, 3V3, GND |
 | Module LED RGB | D6, D7, D8, alimentation, GND |
-| Buzzer actif | D9, alimentation compatible, GND |
+| Buzzer passif | D9 (PWM), V, GND |
 | Potentiomètre | A0, 3V3, GND |
 | LED blanche | A1, GND (avec résistance) |
 | Bouton ON/OFF | En série avec l'alimentation générale |
@@ -225,7 +253,8 @@ On n'a pas encore décidé
 
 #### Buzzer
 
-- Connecter le buzzer.
+- Connecter le buzzer passif.
+- Programmer une note différente pour chaque couleur (PWM).
 - Programmer le son de confirmation.
 - Programmer le son d'erreur.
 
