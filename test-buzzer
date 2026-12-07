@@ -1,1 +1,93 @@
+# test_clic_boutons.py - chaque bouton de couleur fait un "clic" au buzzer
+# Meme son pour tous les boutons (pour l'instant), mais le volume change :
+#   jaune < rouge < blanc < vert
+#
+# Volume d'un buzzer passif en PWM = rapport cyclique (duty_u16).
+# Le son est le plus fort a 50 % (32768) ; plus bas = plus faible.
+# Fichier autonome : seulement besoin de pins.py. Ctrl+C pour arreter.
+
+from machine import Pin, PWM
+from time import ticks_ms, ticks_diff, ticks_add, sleep_ms
+from pins import Pins
+
+# ============================================================
+# CONSTANTES
+# ============================================================
+FREQ_CLIC = 1500           # Hz : meme son pour toutes les couleurs
+DUREE_CLIC = 40            # ms
+ANTIREBOND = 50            # ms
+
+VOLUME = {                 # duty_u16 (0 a 65535) ; maximum de volume = 32768
+    "jaune": 4000,         # le plus faible
+    "rouge": 12000,
+    "blanc": 24000,
+    "vert": 32768,         # le plus fort
+}
+
+PINS_BOUTONS = {"blanc": Pins.D2, "jaune": Pins.D3, "vert": Pins.D4, "rouge": Pins.D5}
+
+# ============================================================
+# MATERIEL
+# ============================================================
+buzzer = PWM(Pin(Pins.D9), freq=FREQ_CLIC, duty_u16=0)
+
+
+class Bouton:
+    """Bouton en PULL_UP (0 = appuye). appuye() est vrai une seule fois par appui."""
+
+    def __init__(self, broche, antirebond):
+        self.pin = Pin(broche, Pin.IN, Pin.PULL_UP)
+        self.antirebond = antirebond
+        self.prev = 1
+        self.dernier = 0
+
+    def appuye(self, now):
+        v = self.pin.value()
+        ok = self.prev == 1 and v == 0 and ticks_diff(now, self.dernier) > self.antirebond
+        if ok:
+            self.dernier = now
+        self.prev = v
+        return ok
+
+
+BOUTONS = {c: Bouton(p, ANTIREBOND) for c, p in PINS_BOUTONS.items()}
+
+
+# ============================================================
+# FONCTIONS
+# ============================================================
+def clic(couleur, now):
+    """Demarre un clic au volume de la couleur. Retourne l'heure de fin du clic."""
+    buzzer.freq(FREQ_CLIC)
+    buzzer.duty_u16(VOLUME[couleur])
+    return ticks_add(now, DUREE_CLIC)
+
+
+def silence():
+    buzzer.duty_u16(0)
+
+
+# ============================================================
+# PROGRAMME
+# ============================================================
+t_fin_clic = 0
+
+print("Test des clics : appuie sur les boutons de couleur")
+try:
+    while True:
+        maintenant = ticks_ms()
+
+        for couleur, bouton in BOUTONS.items():
+            if bouton.appuye(maintenant):
+                t_fin_clic = clic(couleur, maintenant)
+                print("Clic", couleur, "- volume", VOLUME[couleur])
+
+        # Fin du clic sans bloquer la boucle
+        if buzzer.duty_u16() and ticks_diff(maintenant, t_fin_clic) >= 0:
+            silence()
+
+        sleep_ms(10)
+except KeyboardInterrupt:
+    silence()
+    buzzer.deinit()
 
