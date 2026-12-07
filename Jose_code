@@ -1,138 +1,202 @@
-from machine import ADC, PWM, Pin
-import time
+import random
+from machine import Pin, PWM, ADC
+from time import ticks_ms, ticks_diff, ticks_add, sleep_ms
+from pins import Pins
 
-btn_power = Pin(Pin.board.D2, Pin.IN, Pin.PULL_UP)
-btn_start = Pin(Pin.board.D3, Pin.IN, Pin.PULL_UP)
-btn_play = Pin(Pin.board.D4, Pin.IN, Pin.PULL_UP)   # test button: beeps during a round
-pot = ADC(Pin.board.A0)
+# Entrees (boutons en PULL_UP : 0 = appuye)
+pot = ADC(Pin(Pins.A0))
 pot.atten(ADC.ATTN_11DB)
-led_power = Pin(Pin.board.A1, Pin.OUT)
-buzzer = Pin(Pin.board.D9, Pin.OUT)
+btn_power = Pin(Pins.D10, Pin.IN, Pin.PULL_UP)
+btn_start = Pin(Pins.D11, Pin.IN, Pin.PULL_UP)
+BOUTONS = {c: Pin(p, Pin.IN, Pin.PULL_UP) for c, p in [
+    ("blanc", Pins.D2), ("jaune", Pins.D3), ("vert", Pins.D4), ("rouge", Pins.D5)
+]}
 
-rgb_r = PWM(Pin(Pin.board.D6, Pin.OUT), freq=1000)
-rgb_g = PWM(Pin(Pin.board.D7, Pin.OUT), freq=1000)
-rgb_b = Pin(Pin.board.D8, Pin.OUT)
+# Sorties
+led_r = PWM(Pin(Pins.D6), freq=1000)
+led_g = PWM(Pin(Pins.D7), freq=1000)
+led_b = PWM(Pin(Pins.D8), freq=1000)
+buzzer = PWM(Pin(Pins.D9), freq=2000, duty_u16=0)
+led_blanche = Pin(Pins.A1, Pin.OUT, value=0)
+LEDS_COUL = {c: Pin(p, Pin.OUT, value=0) for c, p in [
+    ("blanc", Pins.D12), ("jaune", Pins.D13), ("vert", Pins.A2), ("rouge", Pins.A3)
+]}
 
-DEBOUNCE, PLAY_DEBOUNCE, ROUND_MS, BEEP_MS = 200, 50, 10_000, 100
-OFF, READY, PLAYING = 0, 1, 2
-EASY, MEDIUM, HARD = 0, 1, 2
+# Reglages
+JAUNE = (65535, 30000, 0)
+RGB_NIVEAUX = {"Facile": (0, 65535, 0), "Moyen": JAUNE, "Difficile": (65535, 0, 0)}
+RGB_COUL = {"blanc": (65535, 65535, 65535), "jaune": JAUNE, "vert": (0, 65535, 0), "rouge": (65535, 0, 0)}
+NOTES = {"rouge": 262, "vert": 330, "jaune": 392, "blanc": 523}
+COULEURS = list(NOTES.keys())
 
-LOW_ENTER, LOW_EXIT = 0.08, 0.12
-HIGH_ENTER, HIGH_EXIT = 0.92, 0.88
-
-LEVEL_COLORS = {
-    EASY:   (0.0, 1.0),    # green
-    MEDIUM: (0.5, 0.5),    # yellow
-    HARD:   (1.0, 0.0),    # red
+NIVEAUX = {
+    "Facile":    {"manches": 3, "debut": 3, "ajout": 1, "regen": False, "delai": 600},
+    "Moyen":     {"manches": 4, "debut": 3, "ajout": 2, "regen": False, "delai": 450},
+    "Difficile": {"manches": 3, "debut": 2, "ajout": 2, "regen": True,  "delai": 350},
 }
 
-clamp = lambda v, lo, hi: lo if v < lo else (hi if v > hi else v)
-buzzer_off_at = 0
+# Etat global
+allume = False
+etat = "SELECTION"
+niv_sel = None
+niv_jeu = None
+seq = []
+manche = 0
+idx_joueur = 0
+idx_aff = 0
+t_prochain = 0
+t_fin_son = 0
+t_fin_flash = 0
+flash = False
+prev = {"power": 1, "start": 1, "blanc": 1, "jaune": 1, "vert": 1, "rouge": 1}
+last_t = {"power": 0, "start": 0, "blanc": 0, "jaune": 0, "vert": 0, "rouge": 0}
 
 
-def set_rgb(r, g):
-    try:
-        rgb_r.duty(int(clamp(r * 1023, 0, 1023)))
-        rgb_g.duty(int(clamp(g * 1023, 0, 1023)))
-    except Exception as e:
-        print("Erreur RGB:", e)
+def set_rgb(r, g, b):
+    led_r.duty_u16(r); led_g.duty_u16(g); led_b.duty_u16(b)
 
 
-def show_level(level):
-    set_rgb(*LEVEL_COLORS[level])
+def set_coul_leds(nom=None):
+    for k, p in LEDS_COUL.items():
+        p.value(1 if k == nom else 0)
 
 
-def read_pot(fallback=0.5):
-    try:
-        v = pot.read()
-        return clamp(v / 4095, 0.0, 1.0) if 0 <= v <= 4095 else fallback
-    except Exception as e:
-        print("Erreur ADC:", e)
-        return fallback
+def son(freq=None):
+    if freq:
+        buzzer.freq(freq); buzzer.duty_u16(32768)
+    else:
+        buzzer.duty_u16(0)
 
 
-def get_level(p, current):
-    if p <= LOW_ENTER:
-        return EASY
-    if p >= HIGH_ENTER:
-        return HARD
-    if current == EASY and p < LOW_EXIT:
-        return EASY
-    if current == HARD and p > HIGH_EXIT:
-        return HARD
-    return MEDIUM
+def afficher_matrice(nom):
+    # TODO: afficher la fleche de 'nom' sur la matrice 8x8
+    pass
 
 
-def just_pressed(pin, st, debounce=DEBOUNCE):
-    now, v = time.ticks_ms(), pin.value()
-    hit = st[0] == 1 and v == 0 and time.ticks_diff(now, st[1]) > debounce
-    if hit:
-        st[1] = now
-    st[0] = v
-    return hit
+def effacer_matrice():
+    # TODO: effacer la matrice 8x8
+    pass
 
 
-def beep(ms=BEEP_MS):
-    # Non-blocking: on now, update_buzzer() turns it off later
-    global buzzer_off_at
-    buzzer.on()
-    buzzer_off_at = time.ticks_add(time.ticks_ms(), ms)
+def tout_off():
+    son(); set_rgb(0, 0, 0); set_coul_leds(); led_blanche.value(0); effacer_matrice()
 
 
-def update_buzzer(now):
-    if buzzer.value() and time.ticks_diff(now, buzzer_off_at) >= 0:
-        buzzer.off()
+def front_bas(nom, pin, maintenant, debounce):
+    v = pin.value()
+    ok = prev[nom] == 1 and v == 0 and ticks_diff(maintenant, last_t[nom]) > debounce
+    if ok:
+        last_t[nom] = maintenant
+    prev[nom] = v
+    return ok
 
 
-def all_off():
-    led_power.off()
-    buzzer.off()
-    rgb_b.off()
-    set_rgb(0, 0)
+def lire_niveau():
+    val = pot.read_u16()
+    if val < 21845:
+        return "Facile"
+    if val < 43690:
+        return "Moyen"
+    return "Difficile"
 
 
-st_pwr = [btn_power.value(), 0]
-st_start = [btn_start.value(), 0]
-st_play = [btn_play.value(), 0]
-state, t0, level = OFF, 0, MEDIUM
-all_off()
+def lancer_manche(maintenant):
+    global etat, seq, idx_joueur, idx_aff, t_prochain
+    cfg = NIVEAUX[niv_jeu]
+    longueur = cfg["debut"] + (manche - 1) * cfg["ajout"]
+    if manche == 1 or cfg["regen"]:
+        seq = [random.choice(COULEURS) for _ in range(longueur)]
+    else:
+        seq.extend(random.choice(COULEURS) for _ in range(longueur - len(seq)))
+    idx_joueur = idx_aff = 0
+    t_prochain = maintenant
+    etat = "AFFICHER"
+    print("Manche", manche, "/", cfg["manches"], seq)
 
+
+def jouer_bip_fin(freqs, duree):
+    for f in freqs:
+        son(f); sleep_ms(duree)
+    son()
+
+
+def reset_jeu():
+    global etat, niv_sel, niv_jeu, seq, manche, idx_joueur, flash
+    etat = "SELECTION"; niv_sel = niv_jeu = None; seq = []; manche = idx_joueur = 0; flash = False
+    son(); set_coul_leds(); effacer_matrice()
+    for k in prev:
+        prev[k] = 1
+
+
+tout_off()
 try:
     while True:
-        now = time.ticks_ms()
-        p_now = read_pot()
-        power_hit = just_pressed(btn_power, st_pwr)
-        start_hit = just_pressed(btn_start, st_start)
-        play_hit = just_pressed(btn_play, st_play, PLAY_DEBOUNCE)
+        now = ticks_ms()
+        if front_bas("power", btn_power, now, 200):
+            allume = not allume
+            led_blanche.value(1 if allume else 0)
+            reset_jeu()
+            if not allume:
+                tout_off()
+            print("Systeme", "ON" if allume else "OFF")
 
-        if power_hit:
-            if state == OFF:
-                state = READY
-                led_power.on()
-                level = get_level(p_now, MEDIUM)
-                show_level(level)
-            else:
-                state = OFF
-                all_off()
+        if allume:
+            if etat == "SELECTION":
+                n = lire_niveau()
+                if n != niv_sel:
+                    niv_sel = n
+                    set_rgb(*RGB_NIVEAUX[n]); son(2000); t_fin_son = ticks_add(now, 100)
+                    print("Niveau:", n)
+                if front_bas("start", btn_start, now, 200):
+                    niv_jeu = niv_sel; manche = 1; son()
+                    lancer_manche(now)
 
-        elif state == READY:
-            new_level = get_level(p_now, level)
-            if new_level != level:
-                level = new_level
-                show_level(level)
-                print("Niveau:", level)
-            if start_hit:
-                state, t0 = PLAYING, now
+            elif etat == "AFFICHER" and ticks_diff(now, t_prochain) >= 0:
+                cfg = NIVEAUX[niv_jeu]
+                if idx_aff < len(seq) * 2:
+                    if idx_aff % 2 == 0:
+                        c = seq[idx_aff // 2]
+                        set_rgb(*RGB_COUL[c]); set_coul_leds(c); son(NOTES[c]); afficher_matrice(c)
+                        t_fin_son = ticks_add(now, min(300, cfg["delai"]))
+                        t_prochain = ticks_add(now, cfg["delai"])
+                    else:
+                        son(); set_coul_leds(); effacer_matrice(); set_rgb(*RGB_NIVEAUX[niv_jeu])
+                        t_prochain = ticks_add(now, max(120, cfg["delai"] // 2))
+                    idx_aff += 1
+                else:
+                    son(); set_coul_leds(); effacer_matrice(); set_rgb(*RGB_NIVEAUX[niv_jeu])
+                    etat = "JOUEUR"
 
-        elif state == PLAYING:
-            if play_hit:
-                beep()
-            if time.ticks_diff(now, t0) >= ROUND_MS:
-                state = READY
+            elif etat == "JOUEUR":
+                for c, p in BOUTONS.items():
+                    if front_bas(c, p, now, 50):
+                        if c == seq[idx_joueur]:
+                            set_rgb(*RGB_COUL[c]); set_coul_leds(c); son(NOTES[c])
+                            t_fin_son = t_fin_flash = ticks_add(now, 300); flash = True
+                            idx_joueur += 1
+                            if idx_joueur >= len(seq):
+                                sleep_ms(300); son(); set_coul_leds(); flash = False
+                                set_rgb(*RGB_NIVEAUX[niv_jeu])
+                                if manche < NIVEAUX[niv_jeu]["manches"]:
+                                    manche += 1; lancer_manche(ticks_add(now, 500))
+                                else:
+                                    print("Victoire !"); jouer_bip_fin((523, 659, 784), 120); etat = "FIN"
+                        else:
+                            print("Erreur !"); flash = False; set_coul_leds(); effacer_matrice(); set_rgb(0, 0, 0)
+                            jouer_bip_fin((180, 130), 180); etat = "FIN"
+                        break
 
-        update_buzzer(now)
-        time.sleep_ms(10)
+            elif etat == "FIN" and front_bas("start", btn_start, now, 200):
+                reset_jeu(); print("Pret pour rejouer")
+
+            if buzzer.duty_u16() and ticks_diff(now, t_fin_son) >= 0:
+                son()
+            if flash and ticks_diff(now, t_fin_flash) >= 0:
+                flash = False; set_coul_leds()
+                if niv_jeu:
+                    set_rgb(*RGB_NIVEAUX[niv_jeu])
+        sleep_ms(10)
 except KeyboardInterrupt:
-    all_off()
-    rgb_r.deinit()
-    rgb_g.deinit()
+    tout_off()
+    for p in (led_r, led_g, led_b, buzzer):
+        p.deinit()
