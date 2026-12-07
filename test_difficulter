@@ -1,1 +1,94 @@
+# test_difficulte.py - selecteur de difficulte seulement
+# Potentiometre (A0) -> niveau -> LED RGB (D6-D8) + bip du buzzer (D9) a chaque changement.
+# Fichier autonome : seulement besoin de pins.py. Ctrl+C pour arreter.
+
+from machine import Pin, PWM, ADC
+from time import ticks_ms, ticks_diff, ticks_add, sleep_ms
+from pins import Pins
+
+# ============================================================
+# CONSTANTES
+# ============================================================
+SEUIL_FACILE = 21845       # 0 a 21844       -> Facile
+SEUIL_MOYEN = 43690        # 21845 a 43689   -> Moyen, sinon Difficile
+
+JAUNE = (65535, 30000, 0)
+COULEURS = {
+    "Facile": (0, 65535, 0),        # vert
+    "Moyen": JAUNE,
+    "Difficile": (65535, 0, 0),     # rouge
+}
+
+# Un bip different par niveau (Hz) pour qu'on entende le changement
+FREQ_BIP = {"Facile": 784, "Moyen": 1047, "Difficile": 1319}
+DUREE_BIP = 100            # ms
+
+# ============================================================
+# MATERIEL
+# ============================================================
+pot = ADC(Pin(Pins.A0))
+pot.atten(ADC.ATTN_11DB)
+
+led_r = PWM(Pin(Pins.D6), freq=1000)
+led_g = PWM(Pin(Pins.D7), freq=1000)
+led_b = PWM(Pin(Pins.D8), freq=1000)
+buzzer = PWM(Pin(Pins.D9), freq=2000, duty_u16=0)
+
+
+# ============================================================
+# FONCTIONS
+# ============================================================
+def set_rgb(r, g, b):
+    led_r.duty_u16(r)
+    led_g.duty_u16(g)
+    led_b.duty_u16(b)
+
+
+def bip(freq):
+    buzzer.freq(freq)
+    buzzer.duty_u16(32768)
+
+
+def silence():
+    buzzer.duty_u16(0)
+
+
+def lire_niveau():
+    val = pot.read_u16()
+    if val < SEUIL_FACILE:
+        return "Facile"
+    if val < SEUIL_MOYEN:
+        return "Moyen"
+    return "Difficile"
+
+
+# ============================================================
+# PROGRAMME
+# ============================================================
+niveau = None          # aucun niveau au depart : le premier choix fait aussi un bip
+t_fin_bip = 0
+
+print("Selecteur de difficulte : tourne le potentiometre")
+try:
+    while True:
+        maintenant = ticks_ms()
+
+        n = lire_niveau()
+        if n != niveau:
+            niveau = n
+            set_rgb(*COULEURS[n])
+            bip(FREQ_BIP[n])
+            t_fin_bip = ticks_add(maintenant, DUREE_BIP)
+            print("Niveau :", n)
+
+        # Fin du bip sans bloquer la boucle
+        if buzzer.duty_u16() and ticks_diff(maintenant, t_fin_bip) >= 0:
+            silence()
+
+        sleep_ms(10)
+except KeyboardInterrupt:
+    silence()
+    set_rgb(0, 0, 0)
+    for p in (led_r, led_g, led_b, buzzer):
+        p.deinit()
 
