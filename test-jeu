@@ -1,1 +1,275 @@
+# simulateur.py - joue au jeu dans le terminal de ton ordinateur, SANS ESP32
+#
+# Utilisation (sur le PC, avec Python 3) :
+#     python simulateur.py                    # lance jeu_difficulte.py
+#     python simulateur.py --sans-matrice     # simule une matrice debranchee
+#     python simulateur.py autre_fichier.py   # lance un autre programme
+#
+# Le simulateur remplace les modules MicroPython (machine, time) par de faux modules.
+# Le code du jeu n'est PAS modifie : c'est exactement le meme fichier que sur la carte.
+#
+# Commandes (tape une lettre puis Entree, on peut en mettre plusieurs : "p 2 s") :
+#   p = bouton ON/OFF (D10)        s = bouton START (D11)
+#   b / j / v / r = boutons blanc / jaune / vert / rouge (D2 a D5)
+#   1 / 2 / 3 = potentiometre : Facile / Moyen / Difficile
+#   a = joue automatiquement la bonne reponse (pratique pour tester la victoire)
+#   h = aide      q = quitter
+
+import sys
+import os
+import random      # importe avant de remplacer le module time
+import threading
+import types
+import time as _real_time
+
+T0 = _real_time.monotonic()
+boutons = {}                 # gpio -> 0 (appuye) ou 1 (relache)
+sorties = {}                 # gpio -> 0/1
+pwms = {}                    # gpio -> objet PWM
+etat_matrice = [0] * 8
+pot_valeur = 10000
+matrice_presente = "--sans-matrice" not in sys.argv
+quitter = False
+ns_jeu = {}                  # espace de noms du jeu (pour la commande "a")
+
+
+def maintenant():
+    return int((_real_time.monotonic() - T0) * 1000)
+
+
+def log(msg):
+    print("[%5.1fs] %s" % ((_real_time.monotonic() - T0), msg), flush=True)
+
+
+# ============================================================
+# FAUX MODULE machine
+# ============================================================
+class Pin:
+    IN, OUT, PULL_UP, PULL_DOWN = 0, 1, 2, 3
+
+    def __init__(self, id, mode=-1, pull=-1, value=None):
+        self.id = id
+        self.mode = mode
+        if mode == Pin.OUT:
+            sorties[id] = 0 if value is None else value
+
+    def value(self, v=None):
+        if v is None:
+            if self.mode == Pin.OUT:
+                return sorties.get(self.id, 0)
+            return boutons.get(self.id, 1)
+        sorties[self.id] = 1 if v else 0
+
+
+class PWM:
+    def __init__(self, pin, freq=0, duty_u16=0):
+        self.pin = pin
+        self._freq = freq
+        self._duty = duty_u16
+        pwms[pin.id] = self
+
+    def freq(self, f=None):
+        if f is None:
+            return self._freq
+        self._freq = f
+
+    def duty_u16(self, d=None):
+        if d is None:
+            return self._duty
+        self._duty = d
+
+    def deinit(self):
+        pass
+
+
+class ADC:
+    ATTN_11DB = 3
+
+    def __init__(self, pin):
+        self.pin = pin
+
+    def atten(self, a):
+        pass
+
+    def read_u16(self):
+        return pot_valeur
+
+
+class I2C:
+    def __init__(self, bus, sda=None, scl=None):
+        pass
+
+    def scan(self):
+        return [0x70] if matrice_presente else []
+
+    def writeto(self, addr, buf):
+        global etat_matrice
+        if addr != 0x70 or not matrice_presente:
+            raise OSError(19)
+        if len(buf) == 17 and buf[0] == 0:
+            etat_matrice = [buf[1 + 2 * i] for i in range(8)]
+
+
+machine = types.ModuleType("machine")
+machine.Pin, machine.PWM, machine.ADC, machine.I2C = Pin, PWM, ADC, I2C
+sys.modules["machine"] = machine
+
+# ============================================================
+# FAUX MODULE time (ticks_ms, ticks_diff, ticks_add, sleep_ms)
+# ============================================================
+try:
+    import pins
+except ImportError:                       # pins.py absent : memes numeros que ta carte
+    pins = types.ModuleType("pins")
+
+    class Pins:
+        D0, D1, D2, D3, D4, D5, D6, D7 = 44, 43, 5, 6, 7, 8, 9, 10
+        D8, D9, D10, D11, D12, D13 = 17, 18, 21, 38, 47, 48
+        A0, A1, A2, A3, A4, A5, A6, A7 = 1, 2, 3, 4, 11, 12, 13, 14
+        OUT, IN, PULL_UP, PULL_DOWN = 1, 0, 2, 3
+
+    pins.Pins = Pins
+    sys.modules["pins"] = pins
+Pins = pins.Pins
+
+NOMS_RGB = {(0, 0, 0): "eteinte", (0, 65535, 0): "vert", (65535, 0, 0): "rouge",
+            (65535, 30000, 0): "jaune", (65535, 65535, 65535): "blanc"}
+NOMS_NOTES = {262: "Do (rouge)", 330: "Mi (vert)", 392: "Sol (jaune)", 523: "Do aigu (blanc)",
+              2000: "bip de selection"}
+NOMS_LEDS = {Pins.A1: "LED systeme (blanche ON/OFF)", Pins.D12: "LED blanche (jeu)",
+             Pins.D13: "LED jaune", Pins.A2: "LED verte", Pins.A3: "LED rouge"}
+
+dernier = {"rgb": (0, 0, 0), "son": None, "leds": {g: 0 for g in NOMS_LEDS}, "matrice": [0] * 8}
+
+
+def afficher_changements():
+    """Affiche dans le terminal ce qui a change sur les sorties depuis le dernier passage."""
+    try:
+        rgb = tuple(pwms[g].duty_u16() for g in (Pins.D6, Pins.D7, Pins.D8))
+        buz = pwms[Pins.D9]
+    except KeyError:
+        return
+    if rgb != dernier["rgb"]:
+        dernier["rgb"] = rgb
+        log("LED RGB : " + NOMS_RGB.get(rgb, str(rgb)))
+    son = buz.freq() if buz.duty_u16() else None
+    if son != dernier["son"]:
+        dernier["son"] = son
+        log("BUZZER  : " + ("silence" if son is None else NOMS_NOTES.get(son, "%d Hz" % son)))
+    for g, nom in NOMS_LEDS.items():
+        v = sorties.get(g, 0)
+        if v != dernier["leds"][g]:
+            dernier["leds"][g] = v
+            log("%s : %s" % (nom, "ON" if v else "OFF"))
+    if etat_matrice != dernier["matrice"]:
+        dernier["matrice"] = list(etat_matrice)
+        if not any(etat_matrice):
+            log("MATRICE : effacee")
+        else:
+            log("MATRICE :")
+            for ligne in etat_matrice:
+                print("            " + "".join("#" if ligne & (0x80 >> i) else "." for i in range(8)))
+            sys.stdout.flush()
+
+
+def ticks_ms():
+    return maintenant()
+
+
+def ticks_diff(a, b):
+    return a - b
+
+
+def ticks_add(a, b):
+    return a + b
+
+
+def sleep_ms(ms):
+    afficher_changements()
+    if quitter:
+        raise KeyboardInterrupt
+    _real_time.sleep(ms / 1000)
+
+
+fake_time = types.ModuleType("time")
+fake_time.__dict__.update({k: getattr(_real_time, k) for k in dir(_real_time) if not k.startswith("__")})
+fake_time.ticks_ms, fake_time.ticks_diff = ticks_ms, ticks_diff
+fake_time.ticks_add, fake_time.sleep_ms = ticks_add, sleep_ms
+sys.modules["time"] = fake_time
+
+# ============================================================
+# CLAVIER : les commandes tapees simulent les boutons et le potentiometre
+# ============================================================
+GPIO_COULEURS = {"blanc": Pins.D2, "jaune": Pins.D3, "vert": Pins.D4, "rouge": Pins.D5}
+LETTRES = {"b": "blanc", "j": "jaune", "v": "vert", "r": "rouge"}
+NIVEAUX_POT = {"1": (10000, "Facile"), "2": (32000, "Moyen"), "3": (55000, "Difficile")}
+
+
+def appui(gpio):
+    boutons[gpio] = 0
+    _real_time.sleep(0.08)
+    boutons[gpio] = 1
+
+
+def aide():
+    print("Commandes : p=ON/OFF  s=START  b/j/v/r=boutons couleur  1/2/3=niveau  "
+          "a=reponse auto  h=aide  q=quitter", flush=True)
+
+
+def commande(c):
+    global pot_valeur, quitter
+    if c == "p":
+        log("(bouton ON/OFF)")
+        appui(Pins.D10)
+    elif c == "s":
+        log("(bouton START)")
+        appui(Pins.D11)
+    elif c in LETTRES:
+        log("(bouton %s)" % LETTRES[c])
+        appui(GPIO_COULEURS[LETTRES[c]])
+    elif c in NIVEAUX_POT:
+        pot_valeur = NIVEAUX_POT[c][0]
+        log("(potentiometre -> %s, valeur %d)" % (NIVEAUX_POT[c][1], pot_valeur))
+    elif c == "a":
+        if ns_jeu.get("etat") != "JOUEUR":
+            log("(auto : pas le moment, attends que la sequence soit finie)")
+            return
+        for couleur in list(ns_jeu["seq"][ns_jeu["idx_joueur"]:]):
+            log("(auto : bouton %s)" % couleur)
+            appui(GPIO_COULEURS[couleur])
+            _real_time.sleep(0.2)
+    elif c == "h":
+        aide()
+    elif c == "q":
+        quitter = True
+    else:
+        print("Commande inconnue :", c, flush=True)
+
+
+def lire_clavier():
+    for ligne in sys.stdin:
+        for c in ligne.strip().lower().split():
+            commande(c)
+
+
+# ============================================================
+# LANCEMENT DU JEU
+# ============================================================
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    dossier = os.path.dirname(os.path.abspath(__file__))
+    fichier = os.path.join(dossier, args[0] if args else "jeu_difficulte.py")
+    with open(fichier, encoding="utf-8") as f:
+        source = f.read()
+
+    print("=== SIMULATEUR (aucune carte necessaire) : %s ===" % os.path.basename(fichier))
+    print("Matrice 8x8 :", "presente" if matrice_presente else "ABSENTE (test de robustesse)")
+    aide()
+    threading.Thread(target=lire_clavier, daemon=True).start()
+    ns_jeu.update({"__name__": "__main__", "__file__": fichier})
+    try:
+        exec(compile(source, fichier, "exec"), ns_jeu)
+    except KeyboardInterrupt:
+        pass
+    print("=== Fin du simulateur ===")
 
